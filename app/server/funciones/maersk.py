@@ -81,18 +81,16 @@ def procesar_gps(tra):
 
 def bd_gene(imei):
     fet =datetime.now()
-    #part = fet.strftime('%d_%m_%Y')
-    #part = fet.strftime('_%m_%Y')
-    part ="_04_2026"
+    # Colecciones por mes/año actual (ej. G_{imei}_11_2026)
+    part = fet.strftime('_%m_%Y')
     colect ="G_"+imei+part
     return colect
 
 
 def bd_gene_1(imei):
     fet =datetime.now()
-    #part = fet.strftime('%d_%m_%Y')
-    #part = fet.strftime('_%m_%Y')
-    part ="_04_2026"
+    # Colecciones procesadas por mes/año actual (ej. pre_1_{imei}_11_2026)
+    part = fet.strftime('_%m_%Y')
     colect ="pre_1_"+imei+part
     return colect
  

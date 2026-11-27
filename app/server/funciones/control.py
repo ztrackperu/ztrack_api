@@ -3,6 +3,7 @@ from server.database import collection ,collectionTotal ,conexion_externa
 from bson import regex
 from datetime import datetime,timedelta
 import mysql.connector
+from server.mysql_config import mysql_connection_config
 
 def formatear_numero(numero):
     # Formatear con dos decimales
@@ -125,12 +126,7 @@ async def comando_jhon_vena(imei: str):
 
     consulta_mysql =[]
     #pedir ultimos datos con esas carcteristicas
-    cnx = mysql.connector.connect(
-        host= "localhost",
-        user= "ztrack2023",
-        passwd= "lpmp2018",
-        database="zgroupztrack"
-    )
+    cnx = mysql.connector.connect(**mysql_connection_config())
     curB = cnx.cursor()
     consulta_J = (
         "SELECT * FROM contenedores WHERE telemetria_id = %s"
@@ -351,12 +347,7 @@ async def ProcesarData():
                     #actualizar estado a 0 
                     await unidad_collection.update_one({"fecha": trama['fecha']},{"$set":{"estado":0}})
                     await dispositivos_collection.update_one({"imei": trama['i']},{"$set":{"id_cont":idProgre}})
-                    cnx = mysql.connector.connect(
-                        host= "localhost",
-                        user= "ztrack2023",
-                        passwd= "lpmp2018",
-                        database="zgroupztrack"
-                    )
+                    cnx = mysql.connector.connect(**mysql_connection_config())
 
                     curB = cnx.cursor()
                     update_old_salary = (

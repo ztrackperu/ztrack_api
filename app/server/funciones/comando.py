@@ -5,6 +5,7 @@ from bson import regex
 from datetime import datetime,timedelta
 from contextlib import asynccontextmanager
 import mysql.connector
+from server.mysql_config import mysql_connection_config
 from mysql.connector import pooling
 
 def bd_gene(imei):
@@ -375,12 +376,7 @@ async def comando_jhon_vena(imei: str):
 
     consulta_mysql =[]
     #pedir ultimos datos con esas carcteristicas
-    cnx = mysql.connector.connect(
-        host= "localhost",
-        user= "ztrack2023",
-        passwd= "lpmp2018",
-        database="zgroupztrack"
-    )
+    cnx = mysql.connector.connect(**mysql_connection_config())
     curB = cnx.cursor()
     consulta_J = (
         "SELECT * FROM contenedores WHERE telemetria_id = %s"
@@ -449,23 +445,27 @@ def pasar_temp(numero):
     else:
         return None
 
-# Pool de conexiones MySQL (agregar al inicio del archivo)
-mysql_pool = mysql.connector.pooling.MySQLConnectionPool(
-    pool_name="ztrack_pool",
-    pool_size=10,
-    pool_reset_session=True,
-    host="localhost",
-    user="ztrack2023",
-    passwd="lpmp2018",
-    database="zgroupztrack"
-)
+# Pool MySQL lazy (no tumba el arranque si el host aún no responde)
+_mysql_pool = None
+
+def get_mysql_pool():
+    global _mysql_pool
+    if _mysql_pool is None:
+        cfg = mysql_connection_config()
+        _mysql_pool = mysql.connector.pooling.MySQLConnectionPool(
+            pool_name="ztrack_pool",
+            pool_size=10,
+            pool_reset_session=True,
+            **cfg,
+        )
+    return _mysql_pool
 
 @asynccontextmanager
 async def get_mysql_connection():
     """Context manager para manejo seguro de conexiones MySQL"""
     cnx = None
     try:
-        cnx = mysql_pool.get_connection()
+        cnx = get_mysql_pool().get_connection()
         yield cnx
     finally:
         if cnx:
@@ -1631,12 +1631,7 @@ async def ProcesarData2():
                     #actualizar estado a 0 
                     await unidad_collection.update_one({"fecha": trama['fecha']},{"$set":{"estado":0}})
                     await dispositivos_collection.update_one({"imei": trama['i']},{"$set":{"id_cont":idProgre}})
-                    cnx = mysql.connector.connect(
-                        host= "localhost",
-                        user= "ztrack2023",
-                        passwd= "lpmp2018",
-                        database="zgroupztrack"
-                    )
+                    cnx = mysql.connector.connect(**mysql_connection_config())
                     #ProcesarData
                     curB = cnx.cursor()
                     update_old_salary = (

@@ -4,6 +4,7 @@ from bson import regex
 from datetime import datetime,timedelta
 from fastapi_pagination.ext.motor import paginate
 import mysql.connector
+from server.mysql_config import mysql_connection_config
 
 
 
@@ -65,12 +66,7 @@ async def camposol_datos() :
 async def validar_comando():
     consulta_mysql =[]
     #pedir ultimos datos con esas carcteristicas
-    cnx = mysql.connector.connect(
-        host= "localhost",
-        user= "ztrack2023",
-        passwd= "lpmp2018",
-        database="zgroupztrack"
-    )
+    cnx = mysql.connector.connect(**mysql_connection_config())
     curB = cnx.cursor()
     consulta_J = (
         "SELECT * FROM contenedores WHERE telemetria_id = %s"
@@ -119,12 +115,7 @@ async def validar_comando():
 async def validar_comando_pabecsa():
     consulta_mysql =[]
     #pedir ultimos datos con esas carcteristicas
-    cnx = mysql.connector.connect(
-        host= "localhost",
-        user= "ztrack2023",
-        passwd= "lpmp2018",
-        database="zgroupztrack"
-    )
+    cnx = mysql.connector.connect(**mysql_connection_config())
     curB = cnx.cursor()
     consulta_J = (
         "SELECT * FROM contenedores WHERE telemetria_id = %s"
