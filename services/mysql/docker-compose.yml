@@ -1,0 +1,33 @@
+# Solo la API. MySQL es el del SISTEMA (host), no un servicio Docker.
+services:
+  ztrack-mysql-api:
+    build: .
+    container_name: ztrack_mysql_api
+    ports:
+      - "9010:9010"
+    env_file:
+      - .env
+    environment:
+      # Por defecto apunta al MySQL del host vía host.docker.internal
+      HOST: ${HOST:-host.docker.internal}
+      PORT_DB: ${PORT_DB:-3306}
+      USER_DB: ${USER_DB}
+      PASS_DB: ${PASS_DB}
+      DB: ${DB}
+      RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
+      AUTO_RESTART: ${AUTO_RESTART:-1}
+      DB_FAIL_THRESHOLD: ${DB_FAIL_THRESHOLD:-5}
+      ROUTE_FAIL_THRESHOLD: ${ROUTE_FAIL_THRESHOLD:-25}
+      DB_CHECK_INTERVAL: ${DB_CHECK_INTERVAL:-15}
+      SERIAL_DATA_DIR: /data
+      SERIAL_LOG_MAX: ${SERIAL_LOG_MAX:-50000}
+    extra_hosts:
+      # Resuelve host.docker.internal → gateway del host (Linux/WSL2)
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ztrack_mysql_serial_data:/data
+    restart: unless-stopped
+    # Si el proceso sale (watchdog / reinicio manual), Docker lo vuelve a levantar en :9010
+
+volumes:
+  ztrack_mysql_serial_data:

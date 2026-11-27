@@ -1,0 +1,27 @@
+# Solo la API. MongoDB es del SISTEMA (host), no un servicio Docker.
+services:
+  ztrack-industria-api:
+    build: .
+    container_name: ztrack_industria_api
+    ports:
+      - "9040:9040"
+    env_file:
+      - .env
+    environment:
+      MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://host.docker.internal:27017}
+      BD_DETAILS: ${BD_DETAILS:-ztrack_industria}
+      RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
+      AUTO_RESTART: ${AUTO_RESTART:-1}
+      DB_FAIL_THRESHOLD: ${DB_FAIL_THRESHOLD:-5}
+      ROUTE_FAIL_THRESHOLD: ${ROUTE_FAIL_THRESHOLD:-25}
+      DB_CHECK_INTERVAL: ${DB_CHECK_INTERVAL:-15}
+      SERIAL_DATA_DIR: /data
+      SERIAL_LOG_MAX: ${SERIAL_LOG_MAX:-50000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ztrack_industria_serial_data:/data
+    restart: unless-stopped
+
+volumes:
+  ztrack_industria_serial_data:

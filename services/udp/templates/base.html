@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}UDP Gateway{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  {% if session.get('user') %}
+  <header class="topbar">
+    <div class="brand">UDP Gateway <span class="port">:7111</span></div>
+    <nav>
+      <a href="{{ url_for('serial_view') }}" class="{% if request.endpoint == 'serial_view' %}active{% endif %}">Serial</a>
+      <a href="{{ url_for('routes_page') }}" class="{% if request.endpoint == 'routes_page' %}active{% endif %}">Rutas</a>
+      <a href="{{ url_for('settings_page') }}" class="{% if request.endpoint == 'settings_page' %}active{% endif %}">Configuración</a>
+    </nav>
+    <div class="user">
+      <span>{{ session.get('user') }}</span>
+      <a class="btn ghost" href="{{ url_for('logout') }}">Salir</a>
+    </div>
+  </header>
+  {% endif %}
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="flash-wrap">
+        {% for cat, msg in messages %}
+          <div class="flash {{ cat }}">{{ msg }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <main class="main">
+    {% block content %}{% endblock %}
+  </main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,11 @@
+.git
+.venv
+venv
+myTest
+__pycache__
+*.pyc
+.env
+*.md
+analisis_mysql.md
+.gitignore
+LICENSE

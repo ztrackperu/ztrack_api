@@ -1,0 +1,12 @@
+.git
+.venv
+venv
+myTest
+__pycache__
+*.pyc
+.env
+data/
+tests/
+*.md
+!README.md
+!DOCKER.md

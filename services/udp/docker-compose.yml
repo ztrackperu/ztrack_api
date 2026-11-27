@@ -1,0 +1,22 @@
+# UDP Gateway solo. En stack completo usar ztrack_api/docker-compose.yml
+services:
+  ztrack-udp:
+    build: .
+    container_name: ztrack_udp_gateway
+    ports:
+      - "7111:7111"
+      - "5050:5050/udp"
+    environment:
+      UDP_DATA_DIR: /data
+      UDP_WEB_HOST: 0.0.0.0
+      UDP_WEB_PORT: "7111"
+      ZTRACK_MONGODB_BASE: ${ZTRACK_MONGODB_BASE:-http://host.docker.internal:9020}
+      UDP_STACK_REWRITE_9020: ${UDP_STACK_REWRITE_9020:-1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ztrack_udp_data:/data
+    restart: unless-stopped
+
+volumes:
+  ztrack_udp_data:

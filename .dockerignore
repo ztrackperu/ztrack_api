@@ -8,3 +8,7 @@
 **/.env
 *.md
 .dockerignore
+# La imagen de :9112 solo usa ./app; no meter los otros servicios en ese build
+services/
+integracion_total.md
+api_z.md

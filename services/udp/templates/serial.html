@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Serial — UDP Gateway{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="panel-head">
+    <h1>Monitor serial UDP</h1>
+    <div class="actions">
+      <button type="button" class="btn" id="btn-pause">Pausar</button>
+      <button type="button" class="btn" id="btn-clear">Limpiar vista</button>
+      <button type="button" class="btn danger" id="btn-clear-db">Borrar historial</button>
+      <button type="button" class="btn warn" id="btn-restart">Reiniciar servicio</button>
+    </div>
+  </div>
+
+  <div class="stats" id="stats">
+    <div class="stat"><span class="k">Estado</span><span class="v" id="st-running">—</span></div>
+    <div class="stat"><span class="k">Bind</span><span class="v" id="st-bind">—</span></div>
+    <div class="stat"><span class="k">Cola</span><span class="v" id="st-queue">—</span></div>
+    <div class="stat"><span class="k">RX</span><span class="v" id="st-rx">0</span></div>
+    <div class="stat"><span class="k">OK</span><span class="v" id="st-ok">0</span></div>
+    <div class="stat"><span class="k">FAIL</span><span class="v" id="st-fail">0</span></div>
+    <div class="stat"><span class="k">Drop</span><span class="v" id="st-drop">0</span></div>
+  </div>
+
+  <div class="serial-toolbar">
+    <label>Filtro <input type="text" id="filter" placeholder="prefijo o texto…"></label>
+    <label class="check"><input type="checkbox" id="autoscroll" checked> Autoscroll</label>
+    <span id="conn" class="badge off">SSE…</span>
+  </div>
+
+  <pre id="serial" class="serial" aria-live="polite"></pre>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/serial.js') }}"></script>
+{% endblock %}

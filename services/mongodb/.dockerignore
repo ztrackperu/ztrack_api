@@ -1,0 +1,42 @@
+# Entorno virtual
+venv/
+myTest/
+.env
+.env.*
+!.env.example
+
+# Git
+.git/
+.gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.egg-info/
+dist/
+build/
+
+# IDE y editores
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Archivos de datos grandes (no necesarios para la app)
+atmos.json
+resultado.json
+
+# Tests y desarrollo
+test_one.py
+*.md
+!README.md
+!mongo_ok.md
+data/
+
+# Otros
+.DS_Store
+*.log

@@ -1,32 +1,153 @@
-# Solo la API. MongoDB y MySQL son del SISTEMA (host), no servicios Docker.
+# Stack definitivo ZTRACK — todo el código vive DENTRO de ztrack_api/
+#
+#   services/mysql      → :9010
+#   services/mongodb    → :9020
+#   services/industria  → :9040
+#   app/ (+ Dockerfile) → :9112
+#   services/udp        → :7111 web + :5050/udp
+#
+# Mongo + MySQL = HOST del sistema (no DB en este compose).
+#
+#   docker compose up -d --build
+
 services:
-  ztrack-api:
-    build: .
-    container_name: ztrack_api
+  ztrack-mysql:
+    build:
+      context: ./services/mysql
+    container_name: ztrack_mysql_api
     ports:
-      - "9112:9112"
+      - "9010:9010"
+    env_file:
+      - .env
+    environment:
+      HOST: ${HOST:-host.docker.internal}
+      PORT_DB: ${PORT_DB:-3306}
+      USER_DB: ${USER_DB:-ztrack2023}
+      PASS_DB: ${PASS_DB:-lpmp2018}
+      DB: ${DB:-zgroupztrack}
+      RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
+      AUTO_RESTART: ${AUTO_RESTART:-1}
+      DB_FAIL_THRESHOLD: ${DB_FAIL_THRESHOLD:-5}
+      ROUTE_FAIL_THRESHOLD: ${ROUTE_FAIL_THRESHOLD:-25}
+      DB_CHECK_INTERVAL: ${DB_CHECK_INTERVAL:-15}
+      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-16}
+      SERIAL_DATA_DIR: /data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ztrack_mysql_serial_data:/data
+    restart: unless-stopped
+
+  ztrack-mongodb:
+    build:
+      context: ./services/mongodb
+    container_name: ztrack_mongodb_api
+    ports:
+      - "9020:9020"
+    env_file:
+      - .env
+    environment:
+      HOST: ${HOST:-host.docker.internal}
+      PORT_DB: ${PORT_DB:-3306}
+      USER_DB: ${USER_DB:-ztrack2023}
+      PASS_DB: ${PASS_DB:-lpmp2018}
+      DB: ${DB:-zgroupztrack}
+      MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://host.docker.internal:27017}
+      RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
+      AUTO_RESTART: ${AUTO_RESTART:-1}
+      DB_FAIL_THRESHOLD: ${DB_FAIL_THRESHOLD:-5}
+      ROUTE_FAIL_THRESHOLD: ${ROUTE_FAIL_THRESHOLD:-25}
+      DB_CHECK_INTERVAL: ${DB_CHECK_INTERVAL:-15}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-10}
+      SERIAL_DATA_DIR: /data
+      INTERNAL_BASE_URL: ${INTERNAL_BASE_URL:-http://127.0.0.1:9020}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ztrack_mongo_serial_data:/data
+    restart: unless-stopped
+
+  ztrack-industria:
+    build:
+      context: ./services/industria
+    container_name: ztrack_industria_api
+    ports:
+      - "9040:9040"
     env_file:
       - .env
     environment:
       MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://host.docker.internal:27017}
-      BD_DETAILS: ${BD_DETAILS:-integrado}
-      MYSQL_HOST: ${MYSQL_HOST:-host.docker.internal}
-      MYSQL_PORT: ${MYSQL_PORT:-3306}
-      MYSQL_USER: ${MYSQL_USER:-ztrack2023}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-lpmp2018}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-zgroupztrack}
+      BD_DETAILS: ${BD_DETAILS_INDUSTRIA:-ztrack_industria}
       RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
       AUTO_RESTART: ${AUTO_RESTART:-1}
       DB_FAIL_THRESHOLD: ${DB_FAIL_THRESHOLD:-5}
       ROUTE_FAIL_THRESHOLD: ${ROUTE_FAIL_THRESHOLD:-25}
       DB_CHECK_INTERVAL: ${DB_CHECK_INTERVAL:-15}
       SERIAL_DATA_DIR: /data
-      SERIAL_LOG_MAX: ${SERIAL_LOG_MAX:-50000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ztrack_industria_serial_data:/data
+    restart: unless-stopped
+
+  ztrack-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ztrack_api
+    ports:
+      - "9112:9112"
+    env_file:
+      - .env
+    environment:
+      HOST: ${HOST:-host.docker.internal}
+      PORT_DB: ${PORT_DB:-3306}
+      USER_DB: ${USER_DB:-ztrack2023}
+      PASS_DB: ${PASS_DB:-lpmp2018}
+      DB: ${DB:-zgroupztrack}
+      MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://host.docker.internal:27017}
+      BD_DETAILS: ${BD_DETAILS_API:-integrado}
+      RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
+      AUTO_RESTART: ${AUTO_RESTART:-1}
+      DB_FAIL_THRESHOLD: ${DB_FAIL_THRESHOLD:-5}
+      ROUTE_FAIL_THRESHOLD: ${ROUTE_FAIL_THRESHOLD:-25}
+      DB_CHECK_INTERVAL: ${DB_CHECK_INTERVAL:-15}
+      SERIAL_DATA_DIR: /data
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ztrack_api_serial_data:/data
     restart: unless-stopped
 
+  ztrack-udp:
+    build:
+      context: ./services/udp
+    container_name: ztrack_udp_gateway
+    ports:
+      - "7111:7111"
+      - "5050:5050/udp"
+    env_file:
+      - .env
+    environment:
+      UDP_DATA_DIR: /data
+      UDP_WEB_HOST: 0.0.0.0
+      UDP_WEB_PORT: "7111"
+      # Red interna del compose → mongodb del stack (fallback host si se corre solo)
+      ZTRACK_MONGODB_BASE: ${ZTRACK_MONGODB_BASE:-http://ztrack-mongodb:9020}
+      UDP_STACK_REWRITE_9020: ${UDP_STACK_REWRITE_9020:-1}
+      RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ztrack_udp_data:/data
+    depends_on:
+      - ztrack-mongodb
+    restart: unless-stopped
+
 volumes:
+  ztrack_mysql_serial_data:
+  ztrack_mongo_serial_data:
+  ztrack_industria_serial_data:
   ztrack_api_serial_data:
+  ztrack_udp_data:

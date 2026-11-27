@@ -1,12 +1,35 @@
-# Overlay: red del host (útil si host.docker.internal no alcanza Mongo/MySQL en LAN).
-#
-#   docker compose -f docker-compose.yml -f docker-compose.host-network.yml up -d --build
-#
+# Overlay host-network (Mongo/MySQL LAN / WSL).
+#   docker compose -f docker-compose.yml -f docker-compose.host-network.yml up -d
 services:
-  ztrack-api:
+  ztrack-mysql:
+    network_mode: host
+    ports: []
+    extra_hosts: []
+    environment:
+      HOST: ${HOST:-127.0.0.1}
+  ztrack-mongodb:
+    network_mode: host
+    ports: []
+    extra_hosts: []
+    environment:
+      HOST: ${HOST:-127.0.0.1}
+      MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://127.0.0.1:27017}
+  ztrack-industria:
     network_mode: host
     ports: []
     extra_hosts: []
     environment:
       MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://127.0.0.1:27017}
-      MYSQL_HOST: ${MYSQL_HOST:-127.0.0.1}
+  ztrack-api:
+    network_mode: host
+    ports: []
+    extra_hosts: []
+    environment:
+      HOST: ${HOST:-127.0.0.1}
+      MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://127.0.0.1:27017}
+  ztrack-udp:
+    network_mode: host
+    ports: []
+    extra_hosts: []
+    environment:
+      ZTRACK_MONGODB_BASE: ${ZTRACK_MONGODB_BASE:-http://127.0.0.1:9020}

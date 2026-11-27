@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Rutas — UDP Gateway{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="panel-head">
+    <h1>Rutas de envío</h1>
+    <p class="muted">Los links se guardan en SQLite (`data/gateway.db`), no en el código.</p>
+  </div>
+
+  <details class="card-form" open>
+    <summary>Nueva ruta</summary>
+    <form method="post" action="{{ url_for('api_routes_create') }}" class="grid-form" id="create-form">
+      <label>Nombre <input name="name" required></label>
+      <label>Prefijo <input name="prefix" placeholder="1BA2 / * / 1CR" required></label>
+      <label>Match extra <input name="match_extra" placeholder="IDs o HORTIFRUIT:1A"></label>
+      <label>URL <input name="url" type="url" required class="wide"></label>
+      <label>Perfil
+        <select name="profile">
+          {% for p in profiles %}
+          <option value="{{ p }}">{{ p }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Prioridad <input name="priority" type="number" value="100"></label>
+      <label>Timeout (s) <input name="timeout_sec" type="number" step="0.1" placeholder="default"></label>
+      <label class="check"><input type="checkbox" name="is_mirror" value="1"> Mirror (todas las tramas)</label>
+      <label class="check"><input type="checkbox" name="enabled" value="1" checked> Activa</label>
+      <label class="wide">Notas <input name="notes"></label>
+      <button class="btn primary" type="submit">Crear</button>
+    </form>
+  </details>
+
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Nombre</th>
+          <th>Prefijo</th>
+          <th>URL</th>
+          <th>Perfil</th>
+          <th>Prio</th>
+          <th>Flags</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in routes %}
+        <tr class="{% if not r['enabled'] %}dim{% endif %}">
+          <td>{{ r['id'] }}</td>
+          <td>{{ r['name'] }}</td>
+          <td><code>{{ r['prefix'] }}</code></td>
+          <td class="url">{{ r['url'] }}</td>
+          <td><code>{{ r['profile'] }}</code></td>
+          <td>{{ r['priority'] }}</td>
+          <td>
+            {% if r['is_mirror'] %}<span class="tag">mirror</span>{% endif %}
+            {% if r['enabled'] %}<span class="tag ok">on</span>{% else %}<span class="tag">off</span>{% endif %}
+          </td>
+          <td class="row-actions">
+            <button type="button" class="btn ghost edit-btn"
+              data-id="{{ r['id'] }}"
+              data-name="{{ r['name'] }}"
+              data-prefix="{{ r['prefix'] }}"
+              data-match_extra="{{ r['match_extra'] or '' }}"
+              data-url="{{ r['url'] }}"
+              data-profile="{{ r['profile'] }}"
+              data-priority="{{ r['priority'] }}"
+              data-timeout_sec="{{ r['timeout_sec'] or '' }}"
+              data-notes="{{ r['notes'] or '' }}"
+              data-is_mirror="{{ r['is_mirror'] }}"
+              data-enabled="{{ r['enabled'] }}"
+            >Editar</button>
+            <form method="post" action="{{ url_for('api_routes_delete', route_id=r['id']) }}" onsubmit="return confirm('¿Eliminar ruta?');">
+              <button class="btn danger" type="submit">Borrar</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8">Sin rutas</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<dialog id="edit-dialog">
+  <form method="post" id="edit-form" class="grid-form">
+    <h2>Editar ruta</h2>
+    <label>Nombre <input name="name" required></label>
+    <label>Prefijo <input name="prefix" required></label>
+    <label>Match extra <input name="match_extra"></label>
+    <label>URL <input name="url" type="url" required class="wide"></label>
+    <label>Perfil
+      <select name="profile">
+        {% for p in profiles %}
+        <option value="{{ p }}">{{ p }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Prioridad <input name="priority" type="number"></label>
+    <label>Timeout (s) <input name="timeout_sec" type="number" step="0.1"></label>
+    <label class="check"><input type="checkbox" name="is_mirror" value="1" id="edit-mirror"> Mirror</label>
+    <label class="check"><input type="checkbox" name="enabled" value="1" id="edit-enabled"> Activa</label>
+    <label class="wide">Notas <input name="notes"></label>
+    <div class="actions">
+      <button type="button" class="btn" id="edit-cancel">Cancelar</button>
+      <button type="submit" class="btn primary">Guardar</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+const createForm = document.getElementById('create-form');
+createForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(createForm);
+  const body = Object.fromEntries(fd.entries());
+  body.is_mirror = fd.get('is_mirror') ? 1 : 0;
+  body.enabled = fd.get('enabled') ? 1 : 0;
+  const r = await fetch('/api/routes', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+  if (r.ok) location.reload();
+  else alert('Error al crear');
+});
+
+const dlg = document.getElementById('edit-dialog');
+const editForm = document.getElementById('edit-form');
+document.querySelectorAll('.edit-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const d = btn.dataset;
+    editForm.action = `/api/routes/${d.id}`;
+    editForm.name.value = d.name;
+    editForm.prefix.value = d.prefix;
+    editForm.match_extra.value = d.match_extra;
+    editForm.url.value = d.url;
+    editForm.profile.value = d.profile;
+    editForm.priority.value = d.priority;
+    editForm.timeout_sec.value = d.timeout_sec;
+    editForm.notes.value = d.notes;
+    document.getElementById('edit-mirror').checked = d.is_mirror === '1';
+    document.getElementById('edit-enabled').checked = d.enabled === '1';
+    dlg.showModal();
+  });
+});
+document.getElementById('edit-cancel').onclick = () => dlg.close();
+</script>
+{% endblock %}

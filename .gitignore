@@ -1,4 +1,10 @@
 .env
 venv/
+.venv/
 __pycache__
 myTest/
+services/**/.venv/
+services/**/__pycache__/
+services/**/data/*.db
+services/**/data/*.db-*
+*.pyc

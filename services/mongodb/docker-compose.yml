@@ -1,0 +1,32 @@
+# Solo la API. MongoDB y MySQL son del SISTEMA (host).
+# Env MySQL canónico = HOST/USER_DB/PASS_DB/DB/PORT_DB (igual :9010)
+services:
+  ztrack-mongodb-api:
+    build: .
+    container_name: ztrack_mongodb_api
+    ports:
+      - "9020:9020"
+    env_file:
+      - .env
+    environment:
+      HOST: ${HOST:-host.docker.internal}
+      PORT_DB: ${PORT_DB:-3306}
+      USER_DB: ${USER_DB:-ztrack2023}
+      PASS_DB: ${PASS_DB:-lpmp2018}
+      DB: ${DB:-zgroupztrack}
+      MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://host.docker.internal:27017}
+      RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
+      AUTO_RESTART: ${AUTO_RESTART:-1}
+      DB_FAIL_THRESHOLD: ${DB_FAIL_THRESHOLD:-5}
+      ROUTE_FAIL_THRESHOLD: ${ROUTE_FAIL_THRESHOLD:-25}
+      DB_CHECK_INTERVAL: ${DB_CHECK_INTERVAL:-15}
+      SERIAL_DATA_DIR: /data
+      INTERNAL_BASE_URL: ${INTERNAL_BASE_URL:-http://127.0.0.1:9020}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ztrack_mongo_serial_data:/data
+    restart: unless-stopped
+
+volumes:
+  ztrack_mongo_serial_data:
