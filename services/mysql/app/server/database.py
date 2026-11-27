@@ -6,7 +6,12 @@ import logging
 import threading
 from contextlib import contextmanager
 
-import MySQLdb
+import pymysql
+
+# Compatibilidad con código que hace `import MySQLdb` / DictCursor
+pymysql.install_as_MySQLdb()
+import MySQLdb  # noqa: E402  — tras install_as_MySQLdb
+
 from dbutils.pooled_db import PooledDB
 from decouple import config
 
