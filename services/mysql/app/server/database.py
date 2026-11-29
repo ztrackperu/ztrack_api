@@ -43,12 +43,14 @@ def _create_pool() -> PooledDB:
         cfg["port"],
         cfg["db"],
     )
+    # blocking=False: si el pool está saturado falla rápido (no cuelga el worker).
+    # connect_timeout en cfg evita hangs largos al abrir socket MySQL.
     return PooledDB(
         creator=MySQLdb,
         maxconnections=int(config("DB_MAX_CONNECTIONS", default="32")),
-        mincached=1,
+        mincached=0,
         maxcached=8,
-        blocking=True,
+        blocking=False,
         ping=1,
         **cfg,
     )

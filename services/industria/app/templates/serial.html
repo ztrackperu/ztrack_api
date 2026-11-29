@@ -84,6 +84,7 @@
       <button type="button" id="btn-pause">Pausar</button>
       <button type="button" id="btn-clear-view">Limpiar vista</button>
       <button type="button" class="danger" id="btn-clear-db">Borrar log DB</button>
+      <button type="button" class="danger" id="btn-restart">Reiniciar servicio</button>
     </div>
   </header>
 
@@ -91,6 +92,15 @@
     <section class="panel">
       <p class="meta">Monitor en vivo de rutas (<code>/Datos</code>, <code>/Datos</code>, …) y cómo responden. Historial en SQLite del contenedor (<code>/data/serial_log.db</code>).</p>
       <div id="live" class="serial" aria-live="polite"></div>
+    </section>
+
+    
+    <section class="panel">
+      <h2 style="margin-top:0;font-size:1rem">Estado / watchdog</h2>
+      <div class="actions" style="margin-bottom:.75rem">
+        <button type="button" class="primary" id="btn-status">Actualizar status</button>
+      </div>
+      <pre id="status-box" class="meta">—</pre>
     </section>
 
     <section class="panel">
@@ -222,6 +232,39 @@
     await fetch('/serial/api/clear', { method: 'POST' });
     loadLogs();
   };
+
+  
+  async function loadStatus() {
+    try {
+      const r = await fetch('/admin/status');
+      const j = await r.json();
+      const box = document.getElementById('status-box');
+      if (box) box.textContent = JSON.stringify(j, null, 2);
+    } catch (e) {
+      const box = document.getElementById('status-box');
+      if (box) box.textContent = String(e);
+    }
+  }
+  const btnStatus = document.getElementById('btn-status');
+  if (btnStatus) btnStatus.onclick = loadStatus;
+  const btnRestart = document.getElementById('btn-restart');
+  if (btnRestart) btnRestart.onclick = async () => {
+    if (!confirm('¿Reiniciar el contenedor ztrack_industria_api? Docker lo volverá a levantar en :9040')) return;
+    const token = prompt('X-Restart-Token', 'Proyecto2026!');
+    if (token === null) return;
+    try {
+      const r = await fetch('/admin/restart', {
+        method: 'POST',
+        headers: { 'X-Restart-Token': token },
+      });
+      const j = await r.json().catch(() => ({}));
+      appendLive('line-sys', `[SYS] restart → ${r.status} ${JSON.stringify(j)}`);
+      if (r.ok) appendLive('line-sys', '[SYS] Esperando relanzamiento Docker…');
+    } catch (e) {
+      appendLive('line-err', `[SYS] restart error: ${e}`);
+    }
+  };
+  loadStatus();
 
   loadLogs();
   </script>

@@ -137,12 +137,42 @@ def create_app() -> Flask:
     @app.route("/api/service/restart", methods=["POST"])
     @login_required
     def api_restart():
+        """Reinicia el motor UDP in-process. Para reinicio total del contenedor usar /api/container/restart."""
         reason = (request.json or {}).get("reason", "manual")
         try:
             engine.restart(reason=reason)
             return jsonify({"ok": True, "status": engine.status()})
         except Exception as e:
             return jsonify({"ok": False, "error": str(e)}), 500
+
+    @app.route("/api/container/restart", methods=["POST"])
+    def api_container_restart():
+        """Sale del proceso; Docker (`restart: unless-stopped`) relanza el contenedor."""
+        import os
+        import threading
+        import time as _time
+
+        token = request.headers.get("X-Restart-Token") or ""
+        body = request.get_json(silent=True) or {}
+        if not token:
+            token = body.get("token") or ""
+        expected = __import__("os").environ.get("RESTART_TOKEN", "Proyecto2026!")
+        # también permite sesión admin logueada
+        authed = bool(session.get("user")) or token == expected
+        if not authed:
+            return jsonify({"ok": False, "error": "unauthorized"}), 401
+
+        def _die():
+            _time.sleep(0.4)
+            os._exit(1)
+
+        threading.Thread(target=_die, daemon=True).start()
+        return jsonify(
+            {
+                "ok": True,
+                "message": "Reinicio de contenedor en curso (:7111 / :5050)",
+            }
+        )
 
     @app.route("/api/service/start", methods=["POST"])
     @login_required

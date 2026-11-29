@@ -1,0 +1,18 @@
+[Unit]
+Description=ZTRACK unified docker stack (9010/9020/9040/9112/7111)
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/home/telemetria/Proyectos/linux/ztrack_api
+ExecStart=/home/telemetria/Proyectos/linux/ztrack_api/scripts/boot-up.sh
+ExecStop=/usr/bin/docker compose -f /home/telemetria/Proyectos/linux/ztrack_api/docker-compose.yml stop
+TimeoutStartSec=180
+User=telemetria
+Group=telemetria
+
+[Install]
+WantedBy=multi-user.target

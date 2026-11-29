@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -93,10 +94,30 @@ async def serial_and_resilience(request: Request, call_next):
 
     error = ""
     status = 500
+    track = not skip_watch
+    if track:
+        controller.mark_request_start()
     try:
-        response = await call_next(request)
+        # SSE / streams no llevan timeout duro (se cortarían a los N s)
+        is_stream = path.endswith("/stream") or path.startswith("/serial/api/stream")
+        try:
+            if is_stream:
+                response = await call_next(request)
+            else:
+                response = await asyncio.wait_for(
+                    call_next(request), timeout=controller.request_timeout
+                )
+        except asyncio.TimeoutError:
+            error = f"request_timeout>{controller.request_timeout}s"
+            status = 504
+            if track:
+                controller.mark_route_fail(f"{request.method} {path} -> timeout")
+            return JSONResponse(
+                status_code=504,
+                content={"error": "timeout", "detail": error, "path": path},
+            )
         status = response.status_code
-        if not skip_watch:
+        if track:
             if status >= 500:
                 controller.mark_route_fail(f"{request.method} {path} -> {status}")
             else:
@@ -105,13 +126,15 @@ async def serial_and_resilience(request: Request, call_next):
     except Exception as e:
         error = str(e)
         status = 500
-        if not skip_watch:
+        if track:
             controller.mark_route_fail(f"{request.method} {path} -> {e}")
         return JSONResponse(
             status_code=500,
             content={"error": "internal_error", "detail": error},
         )
     finally:
+        if track:
+            controller.mark_request_end()
         if not skip_log:
             duration_ms = round((time.perf_counter() - started) * 1000, 2)
             ok = status < 400 and not error
@@ -149,11 +172,29 @@ app.include_router(NestleRouter, tags=["Nestle"], prefix="/Nestle")
 
 @app.get("/", tags=["Root"])
 async def read_root():
-    return {
-        "message": "Welcome to this fantastic app ztrack by test!",
-        "port": 9112,
-        "serial": "/serial",
-        "health": "/health",
-        "restart": "POST /admin/restart (header X-Restart-Token)",
-        "note": "MongoDB y MySQL son del host del sistema, no del contenedor",
-    }
+    """Hub del stack: enlaces a seriales y health de cada puerto."""
+    from fastapi.responses import HTMLResponse
+
+    html = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<title>ZTRACK Stack</title>
+<style>
+ body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;background:#eef2f6;color:#1a242b}
+ h1{font-size:1.4rem} table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden}
+ th,td{padding:.65rem .75rem;border-bottom:1px solid #d5dee4;text-align:left;font-size:.92rem}
+ th{font-size:.72rem;text-transform:uppercase;color:#5c6b75}
+ a{color:#1a5f8a;font-weight:600;text-decoration:none}
+ .meta{color:#5c6b75;font-size:.9rem}
+</style></head><body>
+<h1>ZTRACK — stack unificado</h1>
+<p class="meta">Serial por puerto · reinicio manual/auto · <code>restart: unless-stopped</code> (sobrevive reboot si Docker arranca)</p>
+<table>
+<tr><th>Servicio</th><th>Puerto</th><th>Serial</th><th>Health</th><th>Restart</th></tr>
+<tr><td>MySQL API</td><td>9010</td><td><a href="http://127.0.0.1:9010/serial">/serial</a></td><td><a href="http://127.0.0.1:9010/health">/health</a></td><td>POST /admin/restart</td></tr>
+<tr><td>MongoDB API</td><td>9020</td><td><a href="http://127.0.0.1:9020/serial">/serial</a></td><td><a href="http://127.0.0.1:9020/health">/health</a></td><td>POST /admin/restart</td></tr>
+<tr><td>Industria</td><td>9040</td><td><a href="http://127.0.0.1:9040/serial">/serial</a></td><td><a href="http://127.0.0.1:9040/health">/health</a></td><td>POST /admin/restart</td></tr>
+<tr><td>API central</td><td>9112</td><td><a href="/serial">/serial</a></td><td><a href="/health">/health</a></td><td>POST /admin/restart</td></tr>
+<tr><td>UDP Gateway</td><td>7111 / 5050</td><td><a href="http://127.0.0.1:7111/serial">/serial</a></td><td><a href="http://127.0.0.1:7111/health">/health</a></td><td>POST /api/container/restart</td></tr>
+</table>
+<p class="meta">Token reinicio: header <code>X-Restart-Token</code> (env <code>RESTART_TOKEN</code>). Docs: <a href="/docs">/docs</a></p>
+</body></html>"""
+    return HTMLResponse(html)

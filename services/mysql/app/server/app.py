@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -88,10 +89,30 @@ async def serial_and_resilience(request: Request, call_next):
 
     error = ""
     status = 500
+    track = not skip_watch
+    if track:
+        controller.mark_request_start()
     try:
-        response = await call_next(request)
+        # SSE / streams no llevan timeout duro (se cortarían a los N s)
+        is_stream = path.endswith("/stream") or path.startswith("/serial/api/stream")
+        try:
+            if is_stream:
+                response = await call_next(request)
+            else:
+                response = await asyncio.wait_for(
+                    call_next(request), timeout=controller.request_timeout
+                )
+        except asyncio.TimeoutError:
+            error = f"request_timeout>{controller.request_timeout}s"
+            status = 504
+            if track:
+                controller.mark_route_fail(f"{request.method} {path} -> timeout")
+            return JSONResponse(
+                status_code=504,
+                content={"error": "timeout", "detail": error, "path": path},
+            )
         status = response.status_code
-        if not skip_watch:
+        if track:
             if status >= 500:
                 controller.mark_route_fail(f"{request.method} {path} -> {status}")
             else:
@@ -100,13 +121,15 @@ async def serial_and_resilience(request: Request, call_next):
     except Exception as e:
         error = str(e)
         status = 500
-        if not skip_watch:
+        if track:
             controller.mark_route_fail(f"{request.method} {path} -> {e}")
         return JSONResponse(
             status_code=500,
             content={"error": "internal_error", "detail": error},
         )
     finally:
+        if track:
+            controller.mark_request_end()
         if not skip_log:
             duration_ms = round((time.perf_counter() - started) * 1000, 2)
             ok = status < 400 and not error

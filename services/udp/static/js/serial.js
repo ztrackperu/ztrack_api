@@ -109,7 +109,26 @@
     lines = 0;
   };
   document.getElementById("btn-restart").onclick = async () => {
-    if (!confirm("¿Reiniciar el servicio UDP ahora?")) return;
+    const full = confirm(
+      "¿Reiniciar el CONTENEDOR UDP (Docker)?\nAceptar = contenedor completo.\nCancelar = solo motor UDP in-process."
+    );
+    if (full) {
+      const token = prompt("X-Restart-Token (o vacío si ya iniciaste sesión)", "Proyecto2026!");
+      if (token === null) return;
+      const r = await fetch("/api/container/restart", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Restart-Token": token || "",
+        },
+        body: JSON.stringify({ token: token || "" }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) alert(j.error || "Error reinicio contenedor");
+      else alert("Contenedor reiniciando…");
+      return;
+    }
+    if (!confirm("¿Reiniciar solo el motor UDP ahora?")) return;
     const r = await fetch("/api/service/restart", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
