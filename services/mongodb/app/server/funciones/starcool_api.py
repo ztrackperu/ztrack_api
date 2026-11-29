@@ -6,10 +6,58 @@ from server.generico.mysql_env import connect_mysql, mysql_kwargs
 from mysql.connector import pooling
 from server.database import client
 from bson import regex
-from datetime import datetime,timedelta
+from datetime import datetime, timedelta, timezone
 from server.generico.base_conexion import BaseConexion
 from dateutil.relativedelta import relativedelta
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Tuple
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # pragma: no cover
+    ZoneInfo = None  # type: ignore
+
+# Reloj de negocio / telemetría cruda (fecha en S_{imei}_MM_YYYY)
+_LIMA_TZ_NAME = "America/Lima"
+
+
+def _lima_now_naive() -> datetime:
+    """Ahora en GMT-5 naive (mismo reloj que Guardar_Datos / fecha cruda)."""
+    if ZoneInfo is not None:
+        return datetime.now(ZoneInfo(_LIMA_TZ_NAME)).replace(tzinfo=None)
+    return datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=5)
+
+
+def _parse_fecha_t(fecha_t: Optional[str]) -> datetime:
+    if not fecha_t:
+        return _lima_now_naive() - timedelta(hours=6)
+    try:
+        return datetime.fromisoformat(str(fecha_t).replace("Z", ""))
+    except ValueError:
+        return _lima_now_naive() - timedelta(hours=6)
+
+
+def _resolver_cursor_homologacion(fecha_t: Optional[str]) -> Tuple[datetime, bool]:
+    """
+    Cursor control_starcool.fecha_t en reloj Lima.
+    Si quedó adelantado (p.ej. datetime.now() UTC del contenedor), rebobina
+    para no perder el backlog hacia *_STARCOOL_OFICIAL_*.
+    """
+    fecha_ok = _parse_fecha_t(fecha_t)
+    ahora = _lima_now_naive()
+    rebobinado = False
+    if fecha_ok > ahora:
+        # Cursor en futuro (típico: now() UTC vs fecha cruda GMT-5).
+        fecha_ok = ahora - timedelta(hours=4)
+        rebobinado = True
+        print(
+            f"[starcool homologar] cursor fecha_t adelantado; "
+            f"rebobinado a {fecha_ok.isoformat()} (ahora_lima={ahora.isoformat()})"
+        )
+    return fecha_ok, rebobinado
+
+
+def _fmt_fecha_t(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%dT%H:%M:%S")
 
 
 
@@ -1144,8 +1192,12 @@ async def procesar_starcool_optimizado():
     
     ij_inicial = controlStarCool.get('ij', 241000)
     fecha_t = controlStarCool.get('fecha_t', '2024-12-11T23:35:54')
-    fecha_ok = datetime.fromisoformat(fecha_t)
-    
+    fecha_ok, cursor_rebobinado = _resolver_cursor_homologacion(fecha_t)
+    max_fecha_procesada: Optional[datetime] = None
+    print(
+        f"[starcool optimizado] cursor={fecha_ok.isoformat()} rebobinado={cursor_rebobinado}"
+    )
+
     # MongoDB destino
     databaseMongoH = client['ztrack_ja']
     collectionMongoH = databaseMongoH.get_collection("madurador")
@@ -1219,6 +1271,10 @@ async def procesar_starcool_optimizado():
                 batch_objetos.append(objetoV)
                 ij += 1
                 contador_procesados += 1
+                fecha_doc = notificacion.get("fecha")
+                if isinstance(fecha_doc, datetime):
+                    if max_fecha_procesada is None or fecha_doc > max_fecha_procesada:
+                        max_fecha_procesada = fecha_doc
                 
                 # Procesar batch cada 50 registros
                 if len(batch_objetos) >= 50:
@@ -1244,11 +1300,15 @@ async def procesar_starcool_optimizado():
         print(f"  ✗ Fallidos: {contador_fallidos}")
         print(f"{'='*50}\n")
     
-    # Actualizar control final
+    # Cursor final: máxima fecha cruda procesada (GMT-5), no now() UTC
     try:
-        fecha_actual_ok = datetime.now()
-        fecha_formateada = fecha_actual_ok.strftime("%Y-%m-%dT%H:%M:%S")
-        
+        if max_fecha_procesada is not None:
+            fecha_formateada = _fmt_fecha_t(max_fecha_procesada)
+        elif cursor_rebobinado:
+            fecha_formateada = _fmt_fecha_t(fecha_ok)
+        else:
+            fecha_formateada = str(fecha_t)
+
         await collectionStarControl.update_one(
             {"control": 1},
             {"$set": {"ij": ij_inicial, "fecha_t": fecha_formateada}}
@@ -1261,144 +1321,157 @@ async def procesar_starcool_optimizado():
 
 
 async def homologar_api_starcool_general() -> dict:
+    """
+    Homologa S_{imei}_MM_YYYY → {imei}_STARCOOL_OFICIAL_{año} (fuente de la flota :9112).
+    Cursor control_starcool.fecha_t avanza con la máxima fecha cruda procesada (GMT-5),
+    no con datetime.now() del contenedor (UTC), y solo al final del lote.
+    """
     datazo = BaseConexion.obtener_mes_y_anio_actual()
     base_anterior = obtener_mes_ano_anterior()
     print(datazo)
     print(base_anterior)
     baseD = "ZTRACK_API"
     databaseMongo = client[baseD]
-    collectionImei =databaseMongo.get_collection(base_anterior)
+    collectionImei = databaseMongo.get_collection(base_anterior)
     imeis = []
-    cnx = connect_mysql()
-    curConte = cnx.cursor(buffered=True)
-    curConteB = cnx.cursor(buffered=True)
+    docs_procesados = 0
+    docs_omitidos = 0
+    max_fecha_procesada: Optional[datetime] = None
+    mysql_ok = False
+    cnx = None
+    curConte = None
+    curConteB = None
+    try:
+        cnx = connect_mysql()
+        curConte = cnx.cursor(buffered=True)
+        curConteB = cnx.cursor(buffered=True)
+        mysql_ok = True
+    except Exception as e:
+        # La flota :9112 depende de oficial Mongo; MySQL es colateral.
+        print(f"[starcool homologar] MySQL no disponible — solo Mongo oficial: {e}")
 
-    #consultar a coleccion "control_starcool"
-    collectionStarControl =databaseMongo.get_collection("control_starcool")
+    collectionStarControl = databaseMongo.get_collection("control_starcool")
     controlStarCool = []
     async for xy in collectionStarControl.find():
         controlStarCool.append(xy)
-    if controlStarCool :
+    if controlStarCool:
         print("*******")
-        print(controlStarCool[0]['ij'])
+        print(controlStarCool[0]["ij"])
         print("*******")
-        print(controlStarCool[0]['fecha_t'])
-    else : 
+        print(controlStarCool[0]["fecha_t"])
+    else:
         print("sin datos encontrados")
-        #insertar datos 
         objetoS = {
-            "ij" :250000,
-            "fecha_t" :"2024-12-11T17:35:54",
-            "control" :1
+            "ij": 250000,
+            "fecha_t": "2024-12-11T17:35:54",
+            "control": 1,
         }
-        collectionStarControl.insert_one(objetoS)
+        await collectionStarControl.insert_one(objetoS)
+        controlStarCool = [objetoS]
         print("guarddado en starcool control")
 
-
-
+    fecha_t_antes = controlStarCool[0].get("fecha_t")
+    fecha_ok, cursor_rebobinado = _resolver_cursor_homologacion(fecha_t_antes)
+    ij = int(controlStarCool[0].get("ij") or 250000)
+    print(
+        f"[starcool homologar] cursor_inicial={fecha_ok.isoformat()} "
+        f"rebobinado={cursor_rebobinado} ij={ij} mysql_ok={mysql_ok}"
+    )
 
     async for x in collectionImei.find():
-        imeis.append(x['imei'])
-        consulta_telemetria = ("SELECT * FROM telemetrias WHERE imei=%s and estado=1")
-        #query_contenedor = curConte.execute(consulta_contenedor,(str(x['imei']),))
-        identi = "S"+str(x['imei'])
-        curConte.execute(consulta_telemetria,(identi,))
-        data_telemtria = []
-        data_ultima = []
+        imeis.append(x["imei"])
+        identi = "S" + str(x["imei"])
+        id_obtenido = 0
         print("-------------------")
-        print(x['imei'])
+        print(x["imei"])
         print("-------------------")
-        for y in curConte:
-            data_telemtria.append(y)
-        if len(data_telemtria)>0 :
-            id_obtenido = data_telemtria[0][0]
-        else : 
-            consulta_ultimo_id_tele = ("SELECT id FROM telemetrias  order by id desc  limit 1  ")
-            curConte.execute(consulta_ultimo_id_tele)
-            for z in curConte:
-                data_ultima.append(z)
-            id_obtenido = data_ultima[0][0] +1
-            #creo el dispostivo en cuestion 
-            insert_new_telemetria = ("INSERT INTO telemetrias (id, numero_telefono, imei) "
-                "VALUES (%s, %s, %s)")
-            curConteB.execute(insert_new_telemetria,(id_obtenido, identi, identi))
-        print(id_obtenido)
-        #consulto a la tabla contenedores por telemetria_id
-        consulta_contenedor = ("SELECT * FROM contenedores WHERE telemetria_id=%s and estado=1")
-        curConte.execute(consulta_contenedor,(id_obtenido,))
-        data_contenedor = []
-        for y1 in curConte:
-            data_contenedor.append(y1)
-        if len(data_contenedor)==0 :
-            #cremoas contenedor con descripcion 
-            insert_new_contenedor = ("INSERT INTO contenedores (nombre_contenedor, tipo, telemetria_id) "
-                "VALUES (%s, %s, %s)")
-            curConteB.execute(insert_new_contenedor,(identi, "Madurador", id_obtenido))
-        
 
-        #leer la tabla correspondiente y de froma masiva importar 
-        base_imei =obtener_mes_ano_anterior_imei(str(x['imei']))
-        collection_especifica =databaseMongo.get_collection(base_imei)
-        prueba_collection =databaseMongo.get_collection("prueba_colect")
-          
-        #ij = 241000
-        ij =controlStarCool[0]['ij']
-        #fecha_t ="2024-12-11T23:35:54"
-        fecha_t = controlStarCool[0]['fecha_t']
-        fecha_ok = datetime.fromisoformat(fecha_t)+timedelta(minutes=0)
-        factorBusqueda ={"fecha":{"$gt":fecha_ok}}
-        async for notificacion in collection_especifica.find(factorBusqueda,{"_id":0}).sort({"fecha":1}):
-            print("********")
-            
-            # INTENTAR PRIMERO CON d01, SI FALLA PROBAR CON d02
+        if mysql_ok and curConte is not None and curConteB is not None:
+            try:
+                consulta_telemetria = (
+                    "SELECT * FROM telemetrias WHERE imei=%s and estado=1"
+                )
+                curConte.execute(consulta_telemetria, (identi,))
+                data_telemtria = list(curConte)
+                if len(data_telemtria) > 0:
+                    id_obtenido = data_telemtria[0][0]
+                else:
+                    curConte.execute(
+                        "SELECT id FROM telemetrias  order by id desc  limit 1  "
+                    )
+                    data_ultima = list(curConte)
+                    id_obtenido = data_ultima[0][0] + 1
+                    curConteB.execute(
+                        "INSERT INTO telemetrias (id, numero_telefono, imei) "
+                        "VALUES (%s, %s, %s)",
+                        (id_obtenido, identi, identi),
+                    )
+                print(id_obtenido)
+                curConte.execute(
+                    "SELECT * FROM contenedores WHERE telemetria_id=%s and estado=1",
+                    (id_obtenido,),
+                )
+                data_contenedor = list(curConte)
+                if len(data_contenedor) == 0:
+                    curConteB.execute(
+                        "INSERT INTO contenedores (nombre_contenedor, tipo, telemetria_id) "
+                        "VALUES (%s, %s, %s)",
+                        (identi, "Madurador", id_obtenido),
+                    )
+            except Exception as e:
+                print(f"[starcool homologar] MySQL skip imei {x['imei']}: {e}")
+                id_obtenido = 0
+
+        base_imei = obtener_mes_ano_anterior_imei(str(x["imei"]))
+        collection_especifica = databaseMongo.get_collection(base_imei)
+        factorBusqueda = {"fecha": {"$gt": fecha_ok}}
+        async for notificacion in collection_especifica.find(
+            factorBusqueda, {"_id": 0}
+        ).sort("fecha", 1):
             captura_datos = None
-            
-            # Primero intentar con d01
-            if 'd01' in notificacion and notificacion['d01']:
-                if len(notificacion['d01']) > 100:
-                    captura_datos = notificacion['d01']
+            if "d01" in notificacion and notificacion["d01"]:
+                if len(notificacion["d01"]) > 100:
+                    captura_datos = notificacion["d01"]
                     print("✓ Usando d01")
-            
-            # Si d01 no sirve, intentar con d02
-            if not captura_datos and 'd02' in notificacion and notificacion['d02']:
-                if len(notificacion['d02']) > 100:
-                    captura_datos = notificacion['d02']
+            if (
+                not captura_datos
+                and "d02" in notificacion
+                and notificacion["d02"]
+            ):
+                if len(notificacion["d02"]) > 100:
+                    captura_datos = notificacion["d02"]
                     print("✓ Usando d02")
-            
-            # Procesar solo si encontramos datos válidos
+
             if captura_datos:
                 row = resultados_starcool(captura_datos[6:])
                 print(row)
-                #['Set Point', 'Supply 1 temp', 'Return temp', 'Evaporator temp', 'Ambient temp', 'Supply 2 temp']
-                   # return [set_point,supply_1,retorno,evap,ambien,supply_2 ,o2_set,o2_reading,co2_set,co2_reading]
-
                 objetoV = {
                     "id": ij,
-                    "set_point": row[0], 
+                    "set_point": row[0],
                     "temp_supply_1": row[1],
                     "temp_supply_2": row[5],
-                    "return_air": row[2], 
+                    "return_air": row[2],
                     "evaporation_coil": row[3],
                     "condensation_coil": 0.00,
                     "compress_coil_1": None,
-                    "compress_coil_2": 0.00, 
-                    "ambient_air": row[4], 
-                    "cargo_1_temp":row[10],
-                    "cargo_2_temp": row[11], 
-                    "cargo_3_temp": row[12], 
-                    "cargo_4_temp": row[13], 
-                    "relative_humidity": row[15], 
-                    "avl": 0.00, 
-                    "suction_pressure": 0.00, 
-                    "discharge_pressure": 0.00, 
-                    "line_voltage": 0.00, 
-                    "line_frequency": 0.00, 
-                    "consumption_ph_1": 0.00, 
-                    "consumption_ph_2": 0.00, 
-                    "consumption_ph_3": 0.00, 
-                    "co2_reading": row[9], 
-                    "o2_reading": row[7], 
-                    "evaporator_speed": 0.00, 
+                    "compress_coil_2": 0.00,
+                    "ambient_air": row[4],
+                    "cargo_1_temp": row[10],
+                    "cargo_2_temp": row[11],
+                    "cargo_3_temp": row[12],
+                    "cargo_4_temp": row[13],
+                    "relative_humidity": row[15],
+                    "avl": 0.00,
+                    "suction_pressure": 0.00,
+                    "discharge_pressure": 0.00,
+                    "line_voltage": 0.00,
+                    "line_frequency": 0.00,
+                    "consumption_ph_1": 0.00,
+                    "consumption_ph_2": 0.00,
+                    "consumption_ph_3": 0.00,
+                    "co2_reading": row[9],
+                    "o2_reading": row[7],
+                    "evaporator_speed": 0.00,
                     "condenser_speed": 0.00,
                     "power_kwh": 0.00,
                     "power_trip_reading": 0.00,
@@ -1412,10 +1485,10 @@ async def homologar_api_starcool_general() -> dict:
                     "power_consumption_avg": 0.00,
                     "alarm_present": 0.00,
                     "capacity_load": 0.00,
-                    "power_state": 1, 
+                    "power_state": 1,
                     "controlling_mode": 1,
                     "humidity_control": 0.00,
-                    "humidity_set_point":row[14],
+                    "humidity_set_point": row[14],
                     "fresh_air_ex_mode": 0.00,
                     "fresh_air_ex_rate": 0.00,
                     "fresh_air_ex_delay": 0.00,
@@ -1434,11 +1507,11 @@ async def homologar_api_starcool_general() -> dict:
                     "stateInyection": 0.00,
                     "timerOfProcess": 0.00,
                     "battery_voltage": 0.00,
-                    "power_trip_duration":0.00,
+                    "power_trip_duration": 0.00,
                     "modelo": 0.00,
                     "latitud": 0.00,
-                    "longitud":  0.00,
-                    "created_at": notificacion['fecha'],
+                    "longitud": 0.00,
+                    "created_at": notificacion["fecha"],
                     "telemetria_id": id_obtenido,
                     "inyeccion_etileno": 0,
                     "defrost_prueba": 0,
@@ -1450,52 +1523,95 @@ async def homologar_api_starcool_general() -> dict:
                     "extra_2": 0,
                     "extra_3": 0,
                     "extra_4": 0,
-                    "extra_5": 0
+                    "extra_5": 0,
                 }
-                ij+=1
-                databaseMongoH = client['ztrack_ja']  
-                #collectionMongoH = databaseMongoH.get_collection("madurador_starcool")
-                collectionMongoH = databaseMongoH.get_collection("madurador")
+                ij += 1
+                try:
+                    databaseMongoH = client["ztrack_ja"]
+                    collectionMongoH = databaseMongoH.get_collection("madurador")
+                    await collectionMongoH.insert_one(objetoV)
+                except Exception as e:
+                    print(f"[starcool homologar] madurador insert skip: {e}")
 
-                collectionMongoH.insert_one(objetoV)
+                # Crítico para flota :9112
+                bd_oficial_x = bd_oficial(str(x["imei"]))
+                collection_oficial = databaseMongo.get_collection(bd_oficial_x)
+                await collection_oficial.insert_one(objetoV)
 
+                if mysql_ok and cnx is not None and id_obtenido:
+                    try:
+                        curB = cnx.cursor()
+                        curB.execute(
+                            "UPDATE contenedores SET ultima_fecha = %s ,set_point = %s ,temp_supply_1= %s ,return_air= %s"
+                            ", ambient_air= %s ,relative_humidity= %s ,avl = %s , defrost_prueba = %s , ripener_prueba = %s , ethylene = %s"
+                            " , set_point_co2 = %s , co2_reading = %s , humidity_set_point = %s , sp_ethyleno = %s , compress_coil_1 = %s WHERE estado = 1 AND telemetria_id = %s  ",
+                            (
+                                objetoV["created_at"],
+                                objetoV["set_point"],
+                                objetoV["temp_supply_1"],
+                                objetoV["return_air"],
+                                objetoV["ambient_air"],
+                                objetoV["relative_humidity"],
+                                objetoV["avl"],
+                                objetoV["inyeccion_pwm"],
+                                objetoV["inyeccion_hora"],
+                                objetoV["ethylene"],
+                                objetoV["set_point_co2"],
+                                objetoV["co2_reading"],
+                                objetoV["humidity_set_point"],
+                                objetoV["sp_ethyleno"],
+                                objetoV["compress_coil_1"],
+                                objetoV["telemetria_id"],
+                            ),
+                        )
+                        cnx.commit()
+                    except Exception as e:
+                        print(f"[starcool homologar] MySQL update skip: {e}")
 
-
-
-                #PROCESAR DATOS EN OFICIAL
-                bd_oficial_x = bd_oficial(str(x['imei']))
-                collection_oficial =databaseMongo.get_collection(bd_oficial_x)
-                collection_oficial.insert_one(objetoV)
-
-
-
-
-                #print(objetoV)
-                curB = cnx.cursor()
-                update_old_salary = (
-                "UPDATE contenedores SET ultima_fecha = %s ,set_point = %s ,temp_supply_1= %s ,return_air= %s"
-                ", ambient_air= %s ,relative_humidity= %s ,avl = %s , defrost_prueba = %s , ripener_prueba = %s , ethylene = %s"
-                    " , set_point_co2 = %s , co2_reading = %s , humidity_set_point = %s , sp_ethyleno = %s , compress_coil_1 = %s WHERE estado = 1 AND telemetria_id = %s  ")
-                curB.execute(update_old_salary, (objetoV['created_at'], objetoV['set_point'],objetoV['temp_supply_1'], 
-                                                    objetoV['return_air'], objetoV['ambient_air'], objetoV['relative_humidity'], 
-                                                    objetoV['avl'], objetoV['inyeccion_pwm'], objetoV['inyeccion_hora'], 
-                                                    objetoV['ethylene'], objetoV['set_point_co2'], objetoV['co2_reading'], 
-                                                    objetoV['humidity_set_point'], objetoV['sp_ethyleno'],objetoV['compress_coil_1'], 
-                                                    objetoV['telemetria_id'],  ))
-
-                cnx.commit()
-
-            else :
+                docs_procesados += 1
+                fecha_doc = notificacion.get("fecha")
+                if isinstance(fecha_doc, datetime):
+                    if max_fecha_procesada is None or fecha_doc > max_fecha_procesada:
+                        max_fecha_procesada = fecha_doc
+            else:
+                docs_omitidos += 1
                 print("✗ Sin datos válidos en d01 ni d02")
-            #print(notificacion['d01'])
 
-            #print("********")    
+    # Un solo avance de cursor: última fecha cruda homologada (GMT-5), nunca now() UTC.
+    if max_fecha_procesada is not None:
+        fecha_t_despues = _fmt_fecha_t(max_fecha_procesada)
+    elif cursor_rebobinado:
+        fecha_t_despues = _fmt_fecha_t(fecha_ok)
+    else:
+        fecha_t_despues = (
+            str(fecha_t_antes)
+            if fecha_t_antes
+            else _fmt_fecha_t(fecha_ok)
+        )
 
-        #fecha ok 
-        fecha_actual_ok = datetime.now()
-        fecha_formateada = fecha_actual_ok.strftime("%Y-%m-%dT%H:%M:%S")
-        #actualizar datos 
-        actualizar_control = await collectionStarControl.update_one({"control": 1},{"$set":{"ij": ij+10,"fecha_t":fecha_formateada}})
+    await collectionStarControl.update_one(
+        {"control": 1},
+        {"$set": {"ij": ij + 10, "fecha_t": fecha_t_despues}},
+    )
+    print(
+        f"[starcool homologar] fin imeis={len(imeis)} procesados={docs_procesados} "
+        f"omitidos={docs_omitidos} fecha_t {fecha_t_antes} -> {fecha_t_despues}"
+    )
 
+    if cnx is not None:
+        try:
+            cnx.close()
+        except Exception:
+            pass
 
-    return imeis
+    return {
+        "imeis": imeis,
+        "docs_procesados": docs_procesados,
+        "docs_omitidos": docs_omitidos,
+        "fecha_t_antes": fecha_t_antes,
+        "fecha_t_despues": fecha_t_despues,
+        "cursor_rebobinado": cursor_rebobinado,
+        "cursor_inicial": fecha_ok.isoformat(),
+        "ahora_lima": _lima_now_naive().isoformat(),
+        "mysql_ok": mysql_ok,
+    }

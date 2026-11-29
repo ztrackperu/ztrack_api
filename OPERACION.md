@@ -78,6 +78,41 @@ docker compose run --rm db-probe   # solo el diagnóstico
 
 Detalle y criterio de cierre: [`para_9112.md`](para_9112.md).
 
+### Qué alimenta la flota (oficial)
+
+La flota lee `{imei}_STARCOOL_OFICIAL_{año}` en `ZTRACK_API`. Eso lo llena:
+
+```text
+GET :9020/starcoolapi/homologar_api_starcool
+```
+
+Cron recomendado (cada minuto):
+
+```cron
+* * * * * curl -sS --max-time 110 'http://127.0.0.1:9020/starcoolapi/homologar_api_starcool' >> /home/homologar_api_starcool.txt 2>&1
+```
+
+### Crons que NO alimentan la flota `:9112`
+
+| Cron | Destino | Efecto en flota |
+|------|---------|-----------------|
+| `:9020/starcool/homologar_starcool01` | `REPOSITORIO_*` / `tunel` → `ztrack_ja.madurador` + MySQL (ZGRU1092515) | **No** |
+| `:9020/starcool/starcool_general` | Lista fija de contenedores → `madurador` + MySQL | **No** |
+
+Cursor `control_starcool.fecha_t`: avanza con la **máxima fecha cruda procesada (GMT-5)**, no con `datetime.now()` UTC del contenedor. Si el cursor quedó adelantado, la homologación lo rebobina ~4 h.
+
+`S_dispositivos_MM_YYYY.ultimo_dato` se actualiza en la **ingesta** (`POST /Starcool`); la flota `:9112` lee **`{imei}_STARCOOL_OFICIAL_{año}`**, que solo llena `homologar_api_starcool`. Si Compass muestra `ultimo_dato` fresco pero `view=full` está viejo → el cron/código de `:9020` no está homologando.
+
+Deploy del fix en el host de `:9020` (161.132):
+
+```bash
+cd /ruta/ztrack_api   # donde vive el compose del stack
+# asegurar services/mongodb/app/server/funciones/starcool_api.py con el fix
+docker compose up -d --build ztrack-mongodb
+curl -sS --max-time 180 'http://127.0.0.1:9020/starcoolapi/homologar_api_starcool'
+# debe devolver JSON con docs_procesados / cursor_rebobinado (no solo lista de IMEIs)
+```
+
 ## Comandos útiles
 
 ```bash
@@ -86,6 +121,7 @@ docker compose up -d --build
 docker compose ps
 curl -s localhost:9112/          # hub
 curl -s localhost:9020/admin/status
+curl -s 'localhost:9020/starcoolapi/homologar_api_starcool' | head
 curl -s 'localhost:9112/Starcool/ultimo_estado_dispositivos/?view=full' | head
 curl -s 'localhost:9112/Starcool/ultimo_estado_dispositivos/?view=compact' | head
 ```
