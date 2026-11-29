@@ -13,7 +13,8 @@ log = logging.getLogger("ztrack.industria.db")
 MONGO_DETAILS = config(
     "MONGO_DETAILS", default="mongodb://host.docker.internal:27017"
 )
-BD_DETAILS = config("BD_DETAILS", default="ztrack_industria")
+# Producción: la BD ya existe como ZTRACK_INDUSTRIA (Mongo es case-sensitive en el nombre).
+BD_DETAILS = config("BD_DETAILS", default="ZTRACK_INDUSTRIA")
 
 client = motor.motor_asyncio.AsyncIOMotorClient(
     MONGO_DETAILS,

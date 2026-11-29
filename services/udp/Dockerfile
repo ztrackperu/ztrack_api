@@ -19,8 +19,9 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY run.py .
 COPY gateway ./gateway
 COPY templates ./templates
+COPY static ./static
 
-RUN mkdir -p /data
+RUN mkdir -p /data /udp/data
 
 EXPOSE 7111 5050/udp
 

@@ -1,7 +1,8 @@
 import os
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.path.join(BASE_DIR, "data")
+# Preferir volumen Docker /data (UDP_DATA_DIR); fallback local ./data
+DATA_DIR = os.environ.get("UDP_DATA_DIR") or os.path.join(BASE_DIR, "data")
 DB_PATH = os.path.join(DATA_DIR, "gateway.db")
 
 # Web panel

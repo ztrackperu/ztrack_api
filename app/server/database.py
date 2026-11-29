@@ -16,7 +16,8 @@ log = logging.getLogger("ztrack.api.db")
 MONGO_DETAILS = config(
     "MONGO_DETAILS", default="mongodb://host.docker.internal:27017"
 )
-BD_DETAILS = config("BD_DETAILS", default="integrado")
+# Producción StarCool/flota: datos en ZTRACK_API (mismo nombre hardcodeado en :9020).
+BD_DETAILS = config("BD_DETAILS", default="ZTRACK_API")
 MONGO_TIMEOUT_MS = int(config("MONGO_TIMEOUT_MS", default="5000"))
 
 _mysql = mysql_connection_config()

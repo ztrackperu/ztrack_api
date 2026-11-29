@@ -28,7 +28,7 @@ services:
       PASS_DB: ${PASS_DB:-lpmp2018}
       DB: ${DB:-zgroupztrack}
       MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://host.docker.internal:27017}
-      BD_DETAILS: ${BD_DETAILS_API:-integrado}
+      BD_DETAILS: ${BD_DETAILS_API:-ZTRACK_API}
       RUN_DB_PROBE_ON_START: "1"
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -82,7 +82,7 @@ services:
       PASS_DB: ${PASS_DB:-lpmp2018}
       DB: ${DB:-zgroupztrack}
       MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://host.docker.internal:27017}
-      BD_DETAILS: ${BD_DETAILS_API:-integrado}
+      BD_DETAILS: ${BD_DETAILS_API:-ZTRACK_API}
       RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
       AUTO_RESTART: ${AUTO_RESTART:-1}
       DB_FAIL_THRESHOLD: ${DB_FAIL_THRESHOLD:-5}
@@ -109,7 +109,7 @@ services:
       - .env
     environment:
       MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://host.docker.internal:27017}
-      BD_DETAILS: ${BD_DETAILS_INDUSTRIA:-ztrack_industria}
+      BD_DETAILS: ${BD_DETAILS_INDUSTRIA:-ZTRACK_INDUSTRIA}
       RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
       AUTO_RESTART: ${AUTO_RESTART:-1}
       DB_FAIL_THRESHOLD: ${DB_FAIL_THRESHOLD:-5}
@@ -140,7 +140,7 @@ services:
       PASS_DB: ${PASS_DB:-lpmp2018}
       DB: ${DB:-zgroupztrack}
       MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://host.docker.internal:27017}
-      BD_DETAILS: ${BD_DETAILS_API:-integrado}
+      BD_DETAILS: ${BD_DETAILS_API:-ZTRACK_API}
       RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
       AUTO_RESTART: ${AUTO_RESTART:-1}
       DB_FAIL_THRESHOLD: ${DB_FAIL_THRESHOLD:-5}

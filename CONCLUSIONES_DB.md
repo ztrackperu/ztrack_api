@@ -1,53 +1,60 @@
 # Conclusiones del `docker compose up` (producción / zgroupserver)
 
-Medido en los logs que compartiste (29-nov-2026 ~21:08). Hay **dos fallos independientes**. El stack Docker **sí arranca**; las APIs quedan degradadas porque no pueden usar las BD del host.
+Confirmado por `ztrack_db_probe` el **29-nov-2026 21:11**. Hay **dos fallos independientes**. El stack Docker **sí arranca**; las APIs quedan degradadas.
 
 ---
 
-## 1) MongoDB → veredicto **RED** (no es password)
+## Resultado del probe (fuente de verdad)
 
-| Señal en el log | Significado |
-|-----------------|-------------|
-| `host.docker.internal:27017: [Errno 111] Connection refused` | El contenedor **no abre TCP** al mongod |
-| `/health` → **503** en `:9112` / `:9020` / `:9040` | Health exige Mongo OK |
-| `GET /Starcool/...` y `POST /Datos/` → **500** | Misma causa |
+```text
+MONGO veredicto=RED
+  host.docker.internal → 172.17.0.1:27017  TCP fail (Connection refused)
+  192.168.1.30:27017                      TCP ok   ← usar esta URI
+  URI actual: mongodb://host.docker.internal:27017
+  BD configurada: integrado
 
-En el host, `mongod` escucha solo:
+MYSQL veredicto=AUTH
+  host.docker.internal → 172.17.0.1:3306   TCP ok
+  192.168.1.30:3306                       TCP ok
+  Error: 1044 Access denied for user 'ztrack2023'@'%' to database 'zgroupztrack'
+```
 
-- `127.0.0.1:27017`
-- `192.168.1.30:27017`
+---
 
-**No** escucha en la IP del gateway Docker (`host.docker.internal` → `172.x`). Por eso es **red/bindIp**, no credenciales.
+## 1) MongoDB → **RED** (bindIp / host mal — no es password)
 
-**Fix en `.env` del servidor:**
+`host.docker.internal` resuelve a `172.17.0.1`. Mongod **no** escucha ahí; sí en `192.168.1.30:27017` (probe: `tcp: ok`).
+
+**En el `.env` de producción** (`/var/www/html/produccion/ztrack_api/.env`):
 
 ```bash
 MONGO_DETAILS=mongodb://192.168.1.30:27017
-BD_DETAILS_API=<nombre real de la BD en ese mongod>
+# Tras conectar, confirma el nombre real (puede no ser "integrado"):
+BD_DETAILS_API=integrado
 ```
 
-Luego `docker compose up -d` (o recreate de api/mongodb/industria).
+```bash
+cd /var/www/html/produccion/ztrack_api
+# editar .env como arriba
+docker compose up -d --force-recreate ztrack-api ztrack-mongodb ztrack-industria db-probe
+docker compose run --rm db-probe   # debe pasar a MONGO=OK (o DB si el nombre de BD está mal)
+```
 
 ---
 
-## 2) MySQL → veredicto **AUTH** (TCP sí llega)
+## 2) MySQL → **AUTH** (TCP OK, sin GRANT)
 
-| Señal en el log | Significado |
-|-----------------|-------------|
-| `(1044, "Access denied for user 'ztrack2023'@'%' to database 'zgroupztrack'")` | Login llega al server; **sin privilegio** sobre esa BD |
-| `create_all omitido: ... 1044` en mongodb_api | Misma causa vía SQLAlchemy |
-| Watchdog reinicia `:9010` tras 5 fallos | Loop de reinicio; no arregla el GRANT |
+MySQL **sí** es alcanzable desde Docker (`172.17.0.1:3306` y `192.168.1.30:3306`). El user autentica pero **no tiene permiso** sobre `zgroupztrack` (`1044`).
 
-**No** es `Connection refused`: MySQL es alcanzable desde Docker. Falta:
+En el MySQL del host (como root / admin):
 
 ```sql
-GRANT ALL ON zgroupztrack.* TO 'ztrack2023'@'%';
+SHOW GRANTS FOR 'ztrack2023'@'%';
+GRANT ALL PRIVILEGES ON zgroupztrack.* TO 'ztrack2023'@'%';
 FLUSH PRIVILEGES;
 ```
 
-(o corregir `USER_DB` / `PASS_DB` / `DB` si el usuario real es otro).
-
-Hasta entonces: `GET /usuarios/wonderful` y `POST /contenedores/...` → **500**, health `:9010` → **503**.
+Si el user correcto es otro, ajusta `USER_DB` / `PASS_DB` / `DB` en `.env`.
 
 ---
 

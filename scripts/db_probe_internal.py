@@ -300,7 +300,7 @@ def main() -> int:
     import json
 
     mongo_uri = os.getenv("MONGO_DETAILS", "mongodb://host.docker.internal:27017")
-    db_name = os.getenv("BD_DETAILS") or os.getenv("BD_DETAILS_API") or "integrado"
+    db_name = os.getenv("BD_DETAILS") or os.getenv("BD_DETAILS_API") or "ZTRACK_API"
 
     report = {
         "container_hostname": socket.gethostname(),
