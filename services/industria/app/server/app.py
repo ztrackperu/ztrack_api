@@ -29,9 +29,25 @@ SKIP_LOG_PREFIXES = (
 )
 
 
+def _run_boot_probe() -> None:
+    import os
+    import sys
+
+    for path in ("/probe", "/ztrack_api/scripts"):
+        if path not in sys.path and os.path.isdir(path):
+            sys.path.insert(0, path)
+    try:
+        from boot_probe import run_boot_probe
+
+        run_boot_probe(log)
+    except Exception as e:
+        log.warning("DB probe al arranque no disponible: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     slog.init_serial_db()
+    _run_boot_probe()
     ok, msg = check_mongo()
     if ok:
         log.info("MongoDB del host OK")

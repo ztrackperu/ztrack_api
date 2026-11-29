@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import os
+import sys
 import time
 from contextlib import asynccontextmanager
 
@@ -39,9 +41,22 @@ SKIP_LOG_PREFIXES = (
 )
 
 
+def _run_boot_probe() -> None:
+    for path in ("/probe", "/ztrack_api/scripts"):
+        if path not in sys.path and os.path.isdir(path):
+            sys.path.insert(0, path)
+    try:
+        from boot_probe import run_boot_probe
+
+        run_boot_probe(log)
+    except Exception as e:
+        log.warning("DB probe al arranque no disponible: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     slog.init_serial_db()
+    _run_boot_probe()
     ok, msg = check_dbs()
     if ok:
         log.info("Mongo + MySQL del host OK")

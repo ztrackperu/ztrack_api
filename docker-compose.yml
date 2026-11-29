@@ -9,8 +9,34 @@
 # Mongo + MySQL = HOST del sistema (no DB en este compose).
 #
 #   docker compose up -d --build
+#   # Al arrancar cada API imprime [db-probe] RED|AUTH|OK
+#   # Servicio one-shot: docker compose run --rm db-probe
 
 services:
+  # Diagnóstico interno: RED vs AUTH (no sale a Internet)
+  db-probe:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ztrack_db_probe
+    env_file:
+      - .env
+    environment:
+      HOST: ${HOST:-host.docker.internal}
+      PORT_DB: ${PORT_DB:-3306}
+      USER_DB: ${USER_DB:-ztrack2023}
+      PASS_DB: ${PASS_DB:-lpmp2018}
+      DB: ${DB:-zgroupztrack}
+      MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://host.docker.internal:27017}
+      BD_DETAILS: ${BD_DETAILS_API:-integrado}
+      RUN_DB_PROBE_ON_START: "1"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./scripts:/probe:ro
+    entrypoint: ["python", "/ztrack_api/scripts/db_probe_internal.py"]
+    restart: "no"
+
   ztrack-mysql:
     build:
       context: ./services/mysql
@@ -33,10 +59,12 @@ services:
       DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
       DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-16}
       SERIAL_DATA_DIR: /data
+      RUN_DB_PROBE_ON_START: ${RUN_DB_PROBE_ON_START:-1}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ztrack_mysql_serial_data:/data
+      - ./scripts:/probe:ro
     restart: unless-stopped
 
   ztrack-mongodb:
@@ -54,6 +82,7 @@ services:
       PASS_DB: ${PASS_DB:-lpmp2018}
       DB: ${DB:-zgroupztrack}
       MONGO_DETAILS: ${MONGO_DETAILS:-mongodb://host.docker.internal:27017}
+      BD_DETAILS: ${BD_DETAILS_API:-integrado}
       RESTART_TOKEN: ${RESTART_TOKEN:-Proyecto2026!}
       AUTO_RESTART: ${AUTO_RESTART:-1}
       DB_FAIL_THRESHOLD: ${DB_FAIL_THRESHOLD:-5}
@@ -62,10 +91,12 @@ services:
       DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-10}
       SERIAL_DATA_DIR: /data
       INTERNAL_BASE_URL: ${INTERNAL_BASE_URL:-http://127.0.0.1:9020}
+      RUN_DB_PROBE_ON_START: ${RUN_DB_PROBE_ON_START:-1}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ztrack_mongo_serial_data:/data
+      - ./scripts:/probe:ro
     restart: unless-stopped
 
   ztrack-industria:
@@ -85,10 +116,12 @@ services:
       ROUTE_FAIL_THRESHOLD: ${ROUTE_FAIL_THRESHOLD:-25}
       DB_CHECK_INTERVAL: ${DB_CHECK_INTERVAL:-15}
       SERIAL_DATA_DIR: /data
+      RUN_DB_PROBE_ON_START: ${RUN_DB_PROBE_ON_START:-1}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ztrack_industria_serial_data:/data
+      - ./scripts:/probe:ro
     restart: unless-stopped
 
   ztrack-api:
@@ -114,10 +147,12 @@ services:
       ROUTE_FAIL_THRESHOLD: ${ROUTE_FAIL_THRESHOLD:-25}
       DB_CHECK_INTERVAL: ${DB_CHECK_INTERVAL:-15}
       SERIAL_DATA_DIR: /data
+      RUN_DB_PROBE_ON_START: ${RUN_DB_PROBE_ON_START:-1}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ztrack_api_serial_data:/data
+      - ./scripts:/probe:ro
     restart: unless-stopped
 
   ztrack-udp:

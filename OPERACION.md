@@ -51,24 +51,20 @@ sudo systemctl enable --now ztrack-stack.service
 | SSE serial | Timeout mataría el stream | Exento de `wait_for` |
 | UDP workers HTTP a `:9020` | Cola saturada | motor UDP: cola, drop, auto_restart interno + reinicio contenedor |
 
-## Mongo/MySQL del host: red vs credenciales
+## Conclusiones DB (producción)
 
-En producción (`zgroupserver`) `mongod` suele escuchar **solo** `127.0.0.1:27017` y `192.168.1.30:27017` (no `0.0.0.0`).  
-Los contenedores resuelven `host.docker.internal` → gateway Docker (`172.x`), que **no** está en el `bindIp` → `Connection refused` (fallo de **RED**, no de password).
+Detalle: [`CONCLUSIONES_DB.md`](CONCLUSIONES_DB.md).
 
-| Veredicto probe | Significado | Acción |
-|-----------------|-------------|--------|
-| `RED` | TCP no llega | `MONGO_DETAILS=mongodb://192.168.1.30:27017` (o incluir la IP Docker en `bindIp` / firewall) |
-| `AUTH` | TCP OK, login/GRANT fallan | Revisar user/pass o `GRANT` |
-| `OK` | usable | — |
+| Fallo | Veredicto | Fix |
+|-------|-----------|-----|
+| Mongo `Connection refused` a `host.docker.internal:27017` | **RED** (bindIp) | `MONGO_DETAILS=mongodb://192.168.1.30:27017` |
+| MySQL `(1044) Access denied ... zgroupztrack` | **AUTH** (GRANT) | `GRANT` al user o corregir `USER_DB`/`DB` |
 
-Probe interno (sin salir a Internet):
+Al hacer `docker compose up`, el servicio `db-probe` y cada API imprimen `[db-probe] veredicto=...`.
 
 ```bash
-docker compose exec ztrack-api python /ztrack_api/scripts/db_probe_internal.py
-# o sin rebuild:
-docker cp scripts/db_probe_internal.py ztrack_api:/tmp/db_probe_internal.py
-docker exec ztrack_api python /tmp/db_probe_internal.py
+docker compose up --build
+docker compose run --rm db-probe   # solo el diagnóstico
 ```
 
 ## StarCool flota `:9112` (homologación `para_9112.md`)
